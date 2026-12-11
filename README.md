@@ -18,9 +18,10 @@ A phpBB extension that lets board administrators change the maximum character li
 
 ## Installation
 
-1. Download the extension and copy the files to `ext/vinny/customtitlelength/`.
-2. In the **Admin Control Panel**, go to **Customise** > **Manage extensions**.
-3. Find **Custom Topic Title Length** under *Disabled Extensions* and click **Enable**.
+1. Download the latest release package from the [Releases](https://github.com/vinny/phpbb-customtitlelength/releases/latest) page.
+2. Unzip the archive into your phpBB installation’s `ext/` directory so the files are located at `ext/vinny/customtitlelength/`.
+3. In the **Admin Control Panel**, go to **Customise** > **Manage extensions**.
+4. Find **Custom Topic Title Length** under *Disabled Extensions* and click **Enable**.
 
 ## Configuration
 

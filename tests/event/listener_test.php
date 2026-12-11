@@ -296,4 +296,53 @@ class listener_test extends \phpbb_test_case
 		$this->assertLessThanOrEqual(255, utf8_strlen($submit_event['subject']));
 		$this->assertGreaterThan(120, utf8_strlen($submit_event['subject']));
 	}
+
+	public function test_long_title_with_emoji_preserves_ucr_encoding_within_255_chars()
+	{
+		$listener = new listener(
+			new config(['customtitlelength_max_chars' => 250]),
+			$this->language,
+			$this->template
+		);
+
+		$encoded_title = utf8_encode_ucr(str_repeat('a', 192) . str_repeat('🎉', 8));
+
+		$submit_event = new data([
+			'mode'		=> 'post',
+			'subject'	=> $encoded_title,
+			'data'		=> ['topic_title' => $encoded_title],
+		]);
+
+		$listener->capture_subject_before_truncate($submit_event);
+
+		$this->assertLessThanOrEqual(255, utf8_strlen($submit_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['subject']));
+		$this->assertStringContainsString('&#127881;', $submit_event['subject']);
+	}
+
+	public function test_lowered_limit_with_emoji_preserves_ucr_encoding_on_reply()
+	{
+		$listener = new listener(
+			new config(['customtitlelength_max_chars' => 20]),
+			$this->language,
+			$this->template
+		);
+
+		$topic_title = utf8_encode_ucr('🎉🎉🎉 birthday party thread for everyone');
+		$reply_subject = 'Re: ' . $topic_title;
+
+		$submit_event = new data([
+			'mode'		=> 'reply',
+			'subject'	=> $reply_subject,
+			'data'		=> ['topic_title' => $topic_title],
+		]);
+
+		$listener->capture_subject_before_truncate($submit_event);
+
+		$this->assertStringStartsWith('Re: ', $submit_event['subject']);
+		$this->assertLessThanOrEqual(255, utf8_strlen($submit_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['data']['topic_title']));
+		$this->assertStringContainsString('&#127881;', $submit_event['subject']);
+	}
 }
