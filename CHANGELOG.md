@@ -4,6 +4,14 @@ All notable changes to the Custom Topic Title Length extension will be documente
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [1.1.1] - 2026-12-11
+
+### Fixed
+- Preserved phpBB's UCR/NCR encoding (`utf8_encode_ucr()`) when truncating topic titles and post subjects containing 4-byte UTF-8 characters (such as emoji), preventing MySQL `utf8mb3` SQL error `[1366]` on long titles or when the limit is lowered.
+- Enforced phpBB's 255-character stored length limit client-side in `styles/all/template/js/customtitlelength.js` (accounting for `&`, `"`, `<`, `>`, and emoji NCR expansion), preventing SQL "Data too long" errors when saving drafts, editing drafts in the UCP, or splitting topics in the MCP.
+- Aligned client-side character counting and `maxlength` handling with server-side Unicode code-point counting (`Array.from`) so emoji count as one character instead of two UTF-16 code units.
+- Clarified in the `en` and `pt_br` ACP descriptions that existing titles longer than a lowered limit are shortened the next time their first post is edited.
+
 ## [1.1.0] - 2026-11-18
 
 ### Added
@@ -37,5 +45,6 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Explicit integer clamping (`1` to `250`) and multi-byte safe `truncate_string()` enforcement within phpBB's 255-byte storage limit.
 - Strict `|e('html_attr')` Twig attribute escaping and decoupled jQuery handler without selector injection sinks.
 
+[1.1.1]: https://github.com/vinny/phpbb-customtitlelength/compare/1.1.0...1.1.1
 [1.1.0]: https://github.com/vinny/phpbb-customtitlelength/compare/1.0.0...1.1.0
 [1.0.0]: https://github.com/vinny/phpbb-customtitlelength/releases/tag/1.0.0

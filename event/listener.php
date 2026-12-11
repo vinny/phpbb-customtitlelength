@@ -163,28 +163,18 @@ class listener implements EventSubscriberInterface
 
 		if ($this->is_first_post($mode, $data))
 		{
-			$this->custom_subject = truncate_string($subject, $max_chars, self::MAX_STORE_LENGTH, false);
+			$this->custom_subject = $this->truncate_title($subject, $max_chars);
 		}
 		else if (strpos($subject, 'Re: ') === 0)
 		{
-			$this->custom_subject = truncate_string(
-				$subject,
-				$max_chars,
-				self::MAX_STORE_LENGTH - self::REPLY_PREFIX_LENGTH,
-				true
-			);
+			$this->custom_subject = $this->truncate_title($subject, $max_chars, true);
 		}
 		else
 		{
-			$this->custom_subject = truncate_string(
-				$subject,
-				$max_chars + self::REPLY_PREFIX_LENGTH,
-				self::MAX_STORE_LENGTH,
-				false
-			);
+			$this->custom_subject = $this->truncate_title($subject, $max_chars + self::REPLY_PREFIX_LENGTH);
 		}
 
-		$this->custom_topic_title = truncate_string($topic_title, $max_chars, self::MAX_STORE_LENGTH, false);
+		$this->custom_topic_title = $this->truncate_title($topic_title, $max_chars);
 
 		$event['subject'] = $this->custom_subject;
 		$data['topic_title'] = $this->custom_topic_title;
@@ -231,6 +221,38 @@ class listener implements EventSubscriberInterface
 
 		$this->custom_subject = null;
 		$this->custom_topic_title = null;
+	}
+
+	/**
+	 * Truncate a title/subject to the configured character limit while preserving
+	 * phpBB's UCR/NCR encoding for 4-byte UTF-8 characters (e.g. emoji) and
+	 * staying within the 255-character database column limit.
+	 *
+	 * @param string	$string			Input title or subject
+	 * @param int		$max_length		Maximum number of visible characters
+	 * @param bool		$allow_reply	Whether to preserve a leading "Re: " prefix outside $max_length
+	 * @return string
+	 */
+	protected function truncate_title($string, $max_length, $allow_reply = false)
+	{
+		$prefix = '';
+		if ($allow_reply && strpos($string, 'Re: ') === 0)
+		{
+			$prefix = 'Re: ';
+			$string = substr($string, self::REPLY_PREFIX_LENGTH);
+		}
+
+		$chars = array_slice(utf8_str_split(html_entity_decode($string, ENT_COMPAT, 'UTF-8')), 0, $max_length);
+		$room = self::MAX_STORE_LENGTH - strlen($prefix);
+
+		do
+		{
+			$string = utf8_encode_ucr(utf8_htmlspecialchars(implode('', $chars)));
+			array_pop($chars);
+		}
+		while (utf8_strlen($string) > $room);
+
+		return $prefix . $string;
 	}
 
 	/**
