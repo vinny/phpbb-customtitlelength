@@ -27,6 +27,12 @@
         "display-name": "Custom Topic Title Length",
         "soft-require": {
             "phpbb/phpbb": ">=3.3.0,<4.0.0@dev"
+        },
+        "version-check": {
+            "host": "www.phpbb.com",
+            "directory": "/customise/db/extension/custom_topic_title_length",
+            "filename": "version_check",
+            "ssl": true
         }
     }
 }
