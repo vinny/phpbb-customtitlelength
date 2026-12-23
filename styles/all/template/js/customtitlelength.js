@@ -38,7 +38,7 @@
 			}
 			subjectInput.dataset.customtitlelengthBound = '1';
 
-			subjectInput.setAttribute('maxlength', String(max));
+			subjectInput.setAttribute('maxlength', String(max * 2));
 
 			let counter = null;
 			if (marker.getAttribute('data-customtitlelength-counter') === '1') {
@@ -49,20 +49,30 @@
 				subjectInput.insertAdjacentElement('afterend', counter);
 			}
 
-			const syncInput = function() {
-				const chars = Array.from(subjectInput.value);
+			const syncInput = function(event) {
+				if (event && event.isComposing) {
+					return;
+				}
+
+				// While typing, drop what was just entered before the caret; on page load, drop the end
+				const caret = event ? subjectInput.selectionStart : 0;
+				const head = Array.from(subjectInput.value.slice(0, caret));
+				const tail = Array.from(subjectInput.value.slice(caret));
+				let chars = head.concat(tail);
 				const before = chars.length;
 
 				while (chars.length && (chars.length > max || storedLength(chars) > MAX_STORE_LENGTH)) {
-					chars.pop();
+					(head.length ? head : tail).pop();
+					chars = head.concat(tail);
 				}
 
 				if (chars.length !== before) {
 					subjectInput.value = chars.join('');
+					if (event) {
+						const position = head.join('').length;
+						subjectInput.setSelectionRange(position, position);
+					}
 				}
-
-				const extraUtf16Units = subjectInput.value.length - chars.length;
-				subjectInput.setAttribute('maxlength', String(max + extraUtf16Units));
 
 				if (counter) {
 					const length = chars.length;
@@ -75,6 +85,7 @@
 			};
 
 			subjectInput.addEventListener('input', syncInput);
+			subjectInput.addEventListener('compositionend', syncInput);
 			syncInput();
 		});
 	});

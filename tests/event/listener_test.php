@@ -61,6 +61,7 @@ class listener_test extends \phpbb_test_case
 			'core.page_header',
 			'core.modify_submit_post_data',
 			'core.submit_post_modify_sql_data',
+			'core.pm_modify_message_subject',
 		], array_keys(listener::getSubscribedEvents()));
 	}
 
@@ -246,8 +247,86 @@ class listener_test extends \phpbb_test_case
 
 		$this->listener->capture_subject_before_truncate($submit_event);
 
-		$this->assertEquals(204, strlen($submit_event['subject']));
-		$this->assertEquals($reply_subject, $submit_event['subject']);
+		// Core receives a copy already fitting its 120-character limit
+		$this->assertEquals(120, strlen($submit_event['subject']));
+
+		$sql_event = new data([
+			'post_mode'	=> 'reply',
+			'subject'	=> $submit_event['subject'],
+			'data'		=> [
+				'topic_title' => $submit_event['data']['topic_title'],
+			],
+			'sql_data'	=> [
+				POSTS_TABLE => ['sql' => ['post_subject' => $submit_event['subject']]],
+			],
+		]);
+
+		$this->listener->apply_custom_title_length($sql_event);
+
+		$this->assertEquals(204, strlen($sql_event['subject']));
+		$this->assertEquals($reply_subject, $sql_event['subject']);
+		$this->assertEquals($reply_subject, $sql_event['sql_data'][POSTS_TABLE]['sql']['post_subject']);
+	}
+
+	public function test_moderator_edit_hands_safe_120_char_copy_to_core()
+	{
+		$listener = new listener(
+			new config(['customtitlelength_max_chars' => 250]),
+			$this->language,
+			$this->template
+		);
+
+		$title = utf8_encode_ucr('Party 🎉 ' . str_repeat('a', 113));
+
+		$submit_event = new data([
+			'mode'		=> 'edit',
+			'subject'	=> $title,
+			'data'		=> [
+				'topic_title'				=> $title,
+				'topic_first_post_id'		=> 10,
+				'post_id'					=> 10,
+				'topic_posts_approved'		=> 2,
+				'topic_posts_unapproved'	=> 0,
+				'topic_posts_softdeleted'	=> 0,
+			],
+		]);
+
+		$listener->capture_subject_before_truncate($submit_event);
+
+		// Core copy is already <= 120 visible chars and preserves UCR encoding (no raw emoji)
+		$this->assertLessThanOrEqual(120, count(utf8_str_split(html_entity_decode($submit_event['subject'], ENT_COMPAT, 'UTF-8'))));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['data']['topic_title']));
+
+		$sql_event = new data([
+			'post_mode'	=> 'edit_first_post',
+			'subject'	=> $submit_event['subject'],
+			'data'		=> ['topic_title' => $submit_event['data']['topic_title']],
+			'sql_data'	=> [
+				POSTS_TABLE		=> ['sql' => ['post_subject' => $submit_event['subject']]],
+				TOPICS_TABLE	=> ['sql' => ['topic_title' => $submit_event['data']['topic_title']]],
+			],
+		]);
+
+		$listener->apply_custom_title_length($sql_event);
+
+		$this->assertSame($title, $sql_event['subject']);
+		$this->assertSame($title, $sql_event['sql_data'][POSTS_TABLE]['sql']['post_subject']);
+		$this->assertSame($title, $sql_event['sql_data'][TOPICS_TABLE]['sql']['topic_title']);
+	}
+
+	public function test_shorten_pm_subject_limits_to_124_and_preserves_ucr()
+	{
+		$pm_subject = 'Re: ' . utf8_encode_ucr('Party 🎉 ' . str_repeat('b', 180) . ' &amp;&amp;');
+		$event = new data(['message_subject' => $pm_subject]);
+
+		$this->listener->shorten_pm_subject($event);
+
+		$visible_length = count(utf8_str_split(html_entity_decode($event['message_subject'], ENT_COMPAT, 'UTF-8')));
+		$this->assertLessThanOrEqual(124, $visible_length);
+		$this->assertLessThanOrEqual(255, utf8_strlen($event['message_subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $event['message_subject']));
+		$this->assertStringContainsString('&#127881;', $event['message_subject']);
 	}
 
 	public function test_delete_mode_resets_previous_state()
@@ -293,8 +372,20 @@ class listener_test extends \phpbb_test_case
 
 		$this->listener->capture_subject_before_truncate($submit_event);
 
-		$this->assertLessThanOrEqual(255, utf8_strlen($submit_event['subject']));
-		$this->assertGreaterThan(120, utf8_strlen($submit_event['subject']));
+		$sql_event = new data([
+			'post_mode'	=> 'post',
+			'subject'	=> $submit_event['subject'],
+			'data'		=> ['topic_title' => $submit_event['data']['topic_title']],
+			'sql_data'	=> [
+				POSTS_TABLE		=> ['sql' => ['post_subject' => $submit_event['subject']]],
+				TOPICS_TABLE	=> ['sql' => ['topic_title' => $submit_event['data']['topic_title']]],
+			],
+		]);
+
+		$this->listener->apply_custom_title_length($sql_event);
+
+		$this->assertLessThanOrEqual(255, utf8_strlen($sql_event['subject']));
+		$this->assertGreaterThan(120, utf8_strlen($sql_event['subject']));
 	}
 
 	public function test_long_title_with_emoji_preserves_ucr_encoding_within_255_chars()
@@ -315,9 +406,21 @@ class listener_test extends \phpbb_test_case
 
 		$listener->capture_subject_before_truncate($submit_event);
 
-		$this->assertLessThanOrEqual(255, utf8_strlen($submit_event['subject']));
-		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['subject']));
-		$this->assertStringContainsString('&#127881;', $submit_event['subject']);
+		$sql_event = new data([
+			'post_mode'	=> 'post',
+			'subject'	=> $submit_event['subject'],
+			'data'		=> ['topic_title' => $submit_event['data']['topic_title']],
+			'sql_data'	=> [
+				POSTS_TABLE		=> ['sql' => ['post_subject' => $submit_event['subject']]],
+				TOPICS_TABLE	=> ['sql' => ['topic_title' => $submit_event['data']['topic_title']]],
+			],
+		]);
+
+		$listener->apply_custom_title_length($sql_event);
+
+		$this->assertLessThanOrEqual(255, utf8_strlen($sql_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $sql_event['subject']));
+		$this->assertStringContainsString('&#127881;', $sql_event['subject']);
 	}
 
 	public function test_lowered_limit_with_emoji_preserves_ucr_encoding_on_reply()
@@ -339,10 +442,23 @@ class listener_test extends \phpbb_test_case
 
 		$listener->capture_subject_before_truncate($submit_event);
 
-		$this->assertStringStartsWith('Re: ', $submit_event['subject']);
-		$this->assertLessThanOrEqual(255, utf8_strlen($submit_event['subject']));
-		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['subject']));
-		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $submit_event['data']['topic_title']));
-		$this->assertStringContainsString('&#127881;', $submit_event['subject']);
+		$sql_event = new data([
+			'post_mode'	=> 'reply',
+			'subject'	=> $submit_event['subject'],
+			'data'		=> ['topic_title' => $submit_event['data']['topic_title']],
+			'sql_data'	=> [
+				POSTS_TABLE => ['sql' => ['post_subject' => $submit_event['subject']]],
+			],
+		]);
+
+		$listener->apply_custom_title_length($sql_event);
+
+		$this->assertStringStartsWith('Re: ', $sql_event['subject']);
+		$this->assertLessThanOrEqual(255, utf8_strlen($sql_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $sql_event['subject']));
+		$this->assertSame(0, preg_match('/[\x{10000}-\x{10FFFF}]/u', $sql_event['data']['topic_title']));
+		$this->assertStringContainsString('&#127881;', $sql_event['subject']);
+		// Notifications keep the full topic title even when the limit was lowered
+		$this->assertSame($topic_title, $sql_event['data']['topic_title']);
 	}
 }
