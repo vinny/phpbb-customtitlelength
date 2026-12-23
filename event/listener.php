@@ -65,6 +65,7 @@ class listener implements EventSubscriberInterface
 			'core.page_header'					=> 'assign_template_vars',
 			'core.modify_submit_post_data'		=> 'capture_subject_before_truncate',
 			'core.submit_post_modify_sql_data'	=> 'apply_custom_title_length',
+			'core.pm_modify_message_subject'	=> 'shorten_pm_subject',
 		];
 	}
 
@@ -174,10 +175,11 @@ class listener implements EventSubscriberInterface
 			$this->custom_subject = $this->truncate_title($subject, $max_chars + self::REPLY_PREFIX_LENGTH);
 		}
 
-		$this->custom_topic_title = $this->truncate_title($topic_title, $max_chars);
+		$this->custom_topic_title = $this->truncate_title($topic_title, self::MAX_CHARS);
 
-		$event['subject'] = $this->custom_subject;
-		$data['topic_title'] = $this->custom_topic_title;
+		// Hand core a subject that already fits its own limit, so truncate_string() has nothing to cut
+		$event['subject'] = $this->truncate_title($this->custom_subject, self::DEFAULT_MAX_CHARS);
+		$data['topic_title'] = $this->truncate_title($this->custom_topic_title, self::DEFAULT_MAX_CHARS);
 		$event['data'] = $data;
 	}
 
@@ -221,6 +223,20 @@ class listener implements EventSubscriberInterface
 
 		$this->custom_subject = null;
 		$this->custom_topic_title = null;
+	}
+
+	/**
+	 * Shorten the subject offered for a private message that quotes a post with a long title.
+	 *
+	 * @param \phpbb\event\data $event Event data
+	 * @return void
+	 */
+	public function shorten_pm_subject($event)
+	{
+		$event['message_subject'] = $this->truncate_title(
+			$event['message_subject'],
+			self::DEFAULT_MAX_CHARS + self::REPLY_PREFIX_LENGTH
+		);
 	}
 
 	/**
